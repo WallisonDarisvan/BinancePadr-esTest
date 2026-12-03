@@ -278,8 +278,15 @@ function disconnectWS() {
   if (wsWatchdogTimer) { clearInterval(wsWatchdogTimer); wsWatchdogTimer = null; }
   if (wsReconnectTimer) { clearTimeout(wsReconnectTimer); wsReconnectTimer = null; }
   if (wsClient) {
-    try { wsClient.removeAllListeners(); wsClient.close(); } catch (_) {}
+    const oldWs = wsClient;
     wsClient = null;
+    try {
+      oldWs.removeAllListeners();
+      // Mantém listener de erro para evitar crash quando fechar em estado CONNECTING
+      oldWs.on('error', () => {});
+      if (oldWs.readyState === WebSocket.CONNECTING) oldWs.terminate();
+      else oldWs.close();
+    } catch (_) {}
   }
 }
 
@@ -790,11 +797,18 @@ app.get('/api/stream', authMiddleware, (req, res) => {
   res.writeHead(200, {
     'Content-Type': 'text/event-stream',
     'Cache-Control': 'no-cache',
+    'X-Accel-Buffering': 'no',
     Connection: 'keep-alive'
   });
   res.write(`data: ${JSON.stringify(buildSnapshot(true))}\n\n`);
   sseClients.add(res);
-  req.on('close', () => sseClients.delete(res));
+  const keepalive = setInterval(() => {
+    try { res.write(': keepalive\n\n'); } catch (_) {}
+  }, 15000);
+  req.on('close', () => {
+    clearInterval(keepalive);
+    sseClients.delete(res);
+  });
 });
 
 app.post('/api/config', authMiddleware, async (req, res) => {
@@ -907,6 +921,12 @@ app.post('/api/feed/refresh', authMiddleware, async (_req, res) => {
 // Arquivos estáticos da UI
 app.use(express.static(__dirname));
 
+process.on('uncaughtException', (err) => {
+  console.error('uncaughtException:', err && err.message ? err.message : err);
+});
+process.on('unhandledRejection', (err) => {
+  console.error('unhandledRejection:', err && err.message ? err.message : err);
+});
 process.on('SIGINT', () => { saveNow(); process.exit(0); });
 process.on('SIGTERM', () => { saveNow(); process.exit(0); });
 
