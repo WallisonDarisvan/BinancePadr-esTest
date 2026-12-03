@@ -1,0 +1,315 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Binance Crypto Monitor — Scanner 15 Pares &amp; Simulador</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- TOPBAR -->
+    <header class="topbar">
+      <div class="topbar-left">
+        <div class="brand">
+          <span class="brand-dot" id="wsStatusDot"></span>
+          <span class="brand-title">BINANCE MONITOR</span>
+          <span class="badge badge-market" id="wsStatusText">Conectando...</span>
+        </div>
+
+        <nav class="nav-tabs" role="tablist">
+          <button class="nav-tab active" data-tab="scanner" role="tab">Scanner Ao Vivo</button>
+          <button class="nav-tab" data-tab="backtest" role="tab">Histórico (Backtest 3h)</button>
+          <button class="nav-tab" data-tab="positions" role="tab">
+            Posições &amp; Ordens <span class="tab-count" id="openPosCount">0</span>
+          </button>
+        </nav>
+      </div>
+
+      <div class="topbar-center">
+        <div class="layout-switcher" title="Modo de Grade">
+          <button class="layout-btn" data-grid="1">1 Gráfico</button>
+          <button class="layout-btn" data-grid="4">2×2</button>
+          <button class="layout-btn active" data-grid="15">3×5 (15)</button>
+        </div>
+
+        <label class="toggle-chip" title="Filtrar apenas pares com MERCADO · BOM">
+          <input type="checkbox" id="filterBomOnly" />
+          <span>Só BOM</span>
+        </label>
+
+        <label class="toggle-chip" title="Encerra posições e troca pares com mercado RUIM por um mercado BOM">
+          <input type="checkbox" id="autoSwapRuimToggle" checked />
+          <span>Auto-Troca</span>
+        </label>
+      </div>
+
+      <div class="topbar-right">
+        <div class="wallet-box">
+          <div class="wallet-item">
+            <span class="wallet-label">Banca Livre</span>
+            <span class="wallet-value mono" id="demoBalance">$50,000.00</span>
+          </div>
+          <div class="wallet-item wallet-sep">
+            <span class="wallet-label">Em Operação</span>
+            <span class="wallet-value mono" id="demoInUse">$0.00 (0)</span>
+          </div>
+          <div class="wallet-item wallet-sep">
+            <span class="wallet-label">PnL Líquido</span>
+            <span class="wallet-value mono" id="demoPnl">$0.00</span>
+          </div>
+        </div>
+
+        <label class="toggle-chip bot-chip" title="Abre e fecha posições automaticamente nos sinais oficiais">
+          <input type="checkbox" id="botAutoToggle" />
+          <span>Bot Auto</span>
+        </label>
+
+        <label class="toggle-chip frenzy-chip" title="Permite múltiplas entradas simultâneas sem esperar fechar">
+          <input type="checkbox" id="frenzyModeToggle" />
+          <span>Frenético</span>
+        </label>
+
+        <button class="icon-btn" id="soundToggleBtn" title="Alertas Sonoros">🔊</button>
+        <button class="icon-btn" id="refreshFeedBtn" title="Recarregar Top Pares Binance">↻</button>
+        <button class="btn btn-sm btn-danger-outline" id="resetAllTopBtn" title="Zerar Banca ($50k), Histórico Win/Loss, EWMA e reiniciar do zero">Resetar</button>
+      </div>
+    </header>
+
+    <!-- MAIN BODY -->
+    <div class="main-body">
+      <!-- LEFT CONTENT AREA -->
+      <main class="content-area">
+        <!-- TAB 1: SCANNER AO VIVO -->
+        <section id="tab-scanner" class="tab-panel active">
+          <div id="scannerGrid" class="scanner-grid grid-15"></div>
+        </section>
+
+        <!-- TAB 2: HISTÓRICO (BACKTEST 2H-4H) -->
+        <section id="tab-backtest" class="tab-panel">
+          <div class="panel-header">
+            <div>
+              <h2>Backtest Instantâneo (Últimas 3h · 180 Velas)</h2>
+              <p class="panel-sub">Testa todos os 13 padrões nos pares carregados, simulando TP/SL nas velas seguintes já descontando taxas ida+volta.</p>
+            </div>
+            <div class="panel-actions">
+              <button class="btn btn-primary" id="runBacktestBtn">Executar Backtest Agora</button>
+            </div>
+          </div>
+
+          <div class="backtest-summary" id="backtestSummary"></div>
+          <div class="backtest-list" id="backtestList"></div>
+        </section>
+
+        <!-- TAB 3: POSIÇÕES & ORDENS DO SIMULADOR -->
+        <section id="tab-positions" class="tab-panel">
+          <div class="panel-header">
+            <div>
+              <h2>Simulador Binance (Spot / Futuros USDT-M)</h2>
+              <p class="panel-sub">Posições abertas em tempo real com monitoramento tick-a-tick de TP / SL e histórico de ordens liquidadas.</p>
+            </div>
+            <div class="panel-actions">
+              <button class="btn btn-danger" id="closeAllPosBtn">Fechar Todas</button>
+              <button class="btn btn-ghost" id="resetWalletBtn">Resetar Banca</button>
+            </div>
+          </div>
+
+          <h3 class="section-subtitle">Posições Abertas</h3>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Par</th>
+                  <th>Lado</th>
+                  <th>Padrão</th>
+                  <th>Alav.</th>
+                  <th>Margem</th>
+                  <th>Entrada</th>
+                  <th>Atual</th>
+                  <th>TP / SL</th>
+                  <th>Tempo</th>
+                  <th>PnL Líq. Est.</th>
+                  <th>Ação</th>
+                </tr>
+              </thead>
+              <tbody id="openPositionsBody"></tbody>
+            </table>
+          </div>
+
+          <h3 class="section-subtitle">Histórico de Operações Fechadas</h3>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Hora</th>
+                  <th>Par</th>
+                  <th>Lado</th>
+                  <th>Padrão</th>
+                  <th>Entrada → Saída</th>
+                  <th>Motivo</th>
+                  <th>Taxas</th>
+                  <th>PnL Líquido</th>
+                </tr>
+              </thead>
+              <tbody id="closedTradesBody"></tbody>
+            </table>
+          </div>
+        </section>
+      </main>
+
+      <!-- SIDEBAR 1: POSIÇÕES ABERTAS & HISTÓRICO WIN / LOSS -->
+      <aside class="sidebar sidebar-history">
+        <div class="sidebar-scroll sidebar-scroll-full">
+          <div class="sidebar-section">
+            <div class="sidebar-title-row">
+              <span class="sidebar-title">Posições Abertas</span>
+              <span class="wl-score mono" id="sidebarOpenInfo">0</span>
+            </div>
+            <div class="sidebar-open-list" id="sidebarOpenList">
+              <div class="wl-empty">Nenhuma ordem aberta</div>
+            </div>
+          </div>
+
+          <div class="sidebar-section sidebar-section-full">
+            <div class="sidebar-title-row">
+              <span class="sidebar-title">Histórico Win / Loss</span>
+              <span class="wl-score mono" id="sidebarWlScore">0W / 0L</span>
+            </div>
+            <div class="wl-history-list" id="sidebarWlList">
+              <div class="wl-empty">Nenhuma operação encerrada</div>
+            </div>
+          </div>
+        </div>
+      </aside>
+
+      <!-- SIDEBAR 2: CONFIGURAÇÕES & 13 PADRÕES -->
+      <aside class="sidebar sidebar-config">
+        <div class="sidebar-scroll">
+          <div class="sidebar-section">
+            <div class="sidebar-title">Mercado &amp; Dados</div>
+
+            <div class="form-row">
+              <label for="marketSelect">Mercado</label>
+              <select id="marketSelect">
+                <option value="futures" selected>Futuros USDT-M</option>
+                <option value="spot">Spot (1x)</option>
+              </select>
+            </div>
+
+            <div class="form-row">
+              <label for="timeframeSelect">Timeframe</label>
+              <select id="timeframeSelect">
+                <option value="1m">1m (M1)</option>
+                <option value="5m" selected>5m (M5)</option>
+              </select>
+            </div>
+
+            <div class="form-row">
+              <label for="leverageInput">Alavancagem (<span id="leverageVal">5</span>x)</label>
+              <input type="range" id="leverageInput" min="1" max="20" step="1" value="5" />
+            </div>
+
+            <div class="form-row-2">
+              <div class="form-col">
+                <label for="initialBalanceInput">Banca Inicial ($)</label>
+                <input type="number" id="initialBalanceInput" min="1" max="1000000" step="10" value="50000" />
+              </div>
+              <div class="form-col">
+                <label for="maxPosInput">Máx. Ordens</label>
+                <input type="number" id="maxPosInput" min="1" max="20" step="1" value="6" />
+              </div>
+            </div>
+
+            <div class="form-row">
+              <button class="btn btn-sm btn-ghost full-width" id="applyInitialBalanceBtn" title="Reinicia a Banca Demo com o valor digitado acima">Aplicar Banca Personalizada</button>
+            </div>
+
+            <div class="form-row-2">
+              <div class="form-col">
+                <label for="marginInput">Margem ($)</label>
+                <input type="number" id="marginInput" min="1" max="50000" step="1" value="500" />
+              </div>
+              <div class="form-col">
+                <label for="feeInput">Taxa/Lado (%)</label>
+                <input type="number" id="feeInput" min="0" max="1" step="0.01" value="0.05" />
+              </div>
+            </div>
+          </div>
+
+          <div class="sidebar-section">
+            <div class="sidebar-title">Alvo &amp; Proteção (TP / SL)</div>
+
+            <div class="form-row">
+              <label for="tpSlModeSelect">Modo TP / SL</label>
+              <select id="tpSlModeSelect">
+                <option value="atr" selected>ATR Dinâmico</option>
+                <option value="pct">% Fixo</option>
+              </select>
+            </div>
+
+            <div class="form-row-2" id="atrInputsRow">
+              <div class="form-col">
+                <label for="tpAtrInput">TP (× ATR)</label>
+                <input type="number" id="tpAtrInput" min="0.5" max="5" step="0.1" value="2.0" />
+              </div>
+              <div class="form-col">
+                <label for="slAtrInput">SL (× ATR)</label>
+                <input type="number" id="slAtrInput" min="0.3" max="4" step="0.1" value="1.0" />
+              </div>
+            </div>
+
+            <div class="form-row-2 hidden" id="pctInputsRow">
+              <div class="form-col">
+                <label for="tpPctInput">TP (%)</label>
+                <input type="number" id="tpPctInput" min="0.05" max="10" step="0.05" value="0.40" />
+              </div>
+              <div class="form-col">
+                <label for="slPctInput">SL (%)</label>
+                <input type="number" id="slPctInput" min="0.05" max="10" step="0.05" value="0.25" />
+              </div>
+            </div>
+
+            <div class="form-row">
+              <label for="minConfInput">Confiança Mínima (<span id="minConfVal">70</span>%)</label>
+              <input type="range" id="minConfInput" min="55" max="90" step="1" value="70" />
+            </div>
+          </div>
+
+          <div class="sidebar-section">
+            <div class="sidebar-title-row">
+              <span class="sidebar-title">18 Padrões Ativos</span>
+              <button class="link-btn" id="toggleAllPatternsBtn">Todos</button>
+            </div>
+            <label class="toggle-chip" title="Ativa automaticamente apenas os padrões com lucro positivo no Backtest 3h">
+              <input type="checkbox" id="autoFilterBtToggle" checked />
+              <span>Só Lucrativos (Backtest)</span>
+            </label>
+            <div class="patterns-list" id="patternsList"></div>
+          </div>
+
+          <div class="sidebar-section">
+            <div class="sidebar-title">Persistência &amp; EWMA</div>
+            <div class="btn-group">
+              <button class="btn btn-sm btn-ghost" id="exportJsonBtn">Exportar JSON</button>
+              <button class="btn btn-sm btn-ghost" id="importJsonBtn">Importar JSON</button>
+              <input type="file" id="importFileInput" accept="application/json" class="hidden" />
+            </div>
+            <button class="btn btn-sm btn-danger-outline full-width" id="resetStatsBtn">Zerar Aprendizado EWMA</button>
+          </div>
+        </div>
+      </aside>
+    </div>
+  </div>
+
+  <!-- SCRIPTS (Ordem de dependência) -->
+  <script src="patterns.js"></script>
+  <script src="analyzer.js"></script>
+  <script src="stats-store.js"></script>
+  <script src="binance-feed.js"></script>
+  <script src="backtest.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,16 @@
+{
+  "name": "binance-crypto-monitor",
+  "version": "1.0.0",
+  "description": "Crypto Monitor Web App 100% Binance (Spot & Futuros USDT-M) com Bot 24/7 para EasyPanel",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "express": "^4.21.2",
+    "ws": "^8.18.0"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}
